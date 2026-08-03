@@ -79,6 +79,36 @@ public class DatabaseRepositoryTests : IDisposable
     }
 
     [Fact]
+    public async Task SaveAndLoadTournamentState_WithCharacterPicksAndBYE_SucceedsWithoutReaderCollision()
+    {
+        // Arrange: Charlie, David, Eve (Championship mode with BYE for 4th slot)
+        var playerNames = new List<string> { "Charlie", "David", "Eve" };
+        var tournament = TournamentEngine.Create(playerNames, TournamentMode.Championship, defaultRounds: 3);
+        tournament.SessionName = $"ChampionshipSession_{Guid.NewGuid():N}";
+
+        // Matches[0] is Charlie vs BYE (auto-resolved). Matches[1] is David vs Eve.
+        var realMatch = tournament.Cycles[0].Matches[1];
+        realMatch.WinnerId = 1; // David wins
+        realMatch.Character1 = "Kazuya";
+        realMatch.Character2 = "Paul";
+
+        TournamentEngine.CommitCurrentCycle(tournament);
+
+        // Act
+        await DatabaseRepository.SaveTournamentStateAsync(tournament);
+        var loaded = await DatabaseRepository.LoadTournamentStateAsync(tournament.SessionName);
+
+        // Assert
+        Assert.NotNull(loaded);
+        Assert.DoesNotContain(loaded.Players, p => p.Name.Equals("BYE", StringComparison.OrdinalIgnoreCase));
+        var david = loaded.Players.Find(p => p.Name == "David");
+        Assert.NotNull(david);
+        Assert.True(david.CharacterPicks.ContainsKey("Kazuya"));
+    }
+
+
+
+    [Fact]
     public async Task DeleteTournamentStateAsync_RemovesSessionFromDatabase()
     {
         // Arrange
