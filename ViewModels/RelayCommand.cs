@@ -24,6 +24,7 @@ public sealed class RelayCommand : ICommand
         remove => CommandManager.RequerySuggested -= value;
     }
 
-    public bool CanExecute(object? p) => _canExecute?.Invoke(p) ?? true;
-    public void Execute(object? p) => _execute(p);
+    public bool CanExecute(object? parameter) => _canExecute?.Invoke(parameter) ?? true;
+    public void Execute(object? parameter) => _execute(parameter);
+
 }
