@@ -119,7 +119,7 @@ public class MatchRowViewModel : BaseViewModel
 
     public ObservableCollection<string> AvailableCharacters { get; }
 
-    public MatchRowViewModel(Match match, string selectedGame, TournamentMode mode)
+    public MatchRowViewModel(Match match, string selectedGame, TournamentMode mode, IEnumerable<string>? preloadedCustomCharacters = null)
     {
         _match = match;
         _char1 = match.Character1;
@@ -139,19 +139,30 @@ public class MatchRowViewModel : BaseViewModel
         }
 
         // 2. Add dynamically learned characters
-        try
+        if (preloadedCustomCharacters != null)
         {
-            var customChars = DatabaseRepository.GetCustomCharacters(selectedGame);
-            foreach (var c in customChars)
+            foreach (var c in preloadedCustomCharacters)
             {
                 allChars.Add(c);
             }
         }
-        catch
+        else
         {
-            // Ignore database errors during initialization
+            try
+            {
+                var customChars = DatabaseRepository.GetCustomCharacters(selectedGame);
+                foreach (var c in customChars)
+                {
+                    allChars.Add(c);
+                }
+            }
+            catch
+            {
+                // Ignore database errors during initialization
+            }
         }
 
         AvailableCharacters = new ObservableCollection<string>(allChars);
     }
+
 }

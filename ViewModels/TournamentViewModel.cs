@@ -348,6 +348,17 @@ public class TournamentViewModel : BaseViewModel, IDisposable
         {
             var cycle = _tournament.Cycles[SelectedCycleIndex];
 
+            // Pre-fetch custom characters once for all matches in cycle to prevent N+1 DB calls
+            List<string> customChars;
+            try
+            {
+                customChars = DatabaseRepository.GetCustomCharacters(_tournament.SelectedGame);
+            }
+            catch
+            {
+                customChars = new List<string>();
+            }
+
             // Calculate accumulated sub-rounds from all preceding cycles for continuous round numbering
             int accumulatedSubRounds = 0;
             if (_tournament.Mode == TournamentMode.Endless)
@@ -370,7 +381,7 @@ public class TournamentViewModel : BaseViewModel, IDisposable
                     continue;
                 }
 
-                var matchVm = new MatchRowViewModel(m, _tournament.SelectedGame, _tournament.Mode);
+                var matchVm = new MatchRowViewModel(m, _tournament.SelectedGame, _tournament.Mode, customChars);
                 if (_tournament.Mode == TournamentMode.Endless && m.SubRound != lastSubRound)
                 {
                     matchVm.ShowSubRoundHeader = true;
@@ -381,6 +392,7 @@ public class TournamentViewModel : BaseViewModel, IDisposable
             }
         }
     }
+
 
     // ── Commit ───────────────────────────────────────────────────────
 
