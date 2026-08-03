@@ -203,6 +203,12 @@ public class DatabaseConnector
                 );";
             ExecuteNonQuery(createUserSettings, connection, transaction);
 
+            // 10. Performance Indexes
+            ExecuteNonQuery("CREATE INDEX IF NOT EXISTS idx_players_tournament ON Players(TournamentId);", connection, transaction);
+            ExecuteNonQuery("CREATE INDEX IF NOT EXISTS idx_cycles_tournament ON Cycles(TournamentId);", connection, transaction);
+            ExecuteNonQuery("CREATE INDEX IF NOT EXISTS idx_matches_cycle ON Matches(CycleId);", connection, transaction);
+            ExecuteNonQuery("CREATE INDEX IF NOT EXISTS idx_picks_player ON PlayerCharacterPicks(PlayerId);", connection, transaction);
+
             // Backward compatibility: Alter table to add TournamentMode and DefaultRounds if missing
             using (var checkCmd = connection.CreateCommand())
             {
