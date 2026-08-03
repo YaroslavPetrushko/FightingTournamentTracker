@@ -405,11 +405,18 @@ public class SetupViewModel : BaseViewModel, IDisposable
             return;
         }
 
+        if (names.Any(n => n.Contains(',')))
+        {
+            ValidationMessage = "⚠  Player names cannot contain commas.";
+            return;
+        }
+
         if (names.Distinct(StringComparer.OrdinalIgnoreCase).Count() != names.Count)
         {
             ValidationMessage = LocalizationManager.GetString("Loc_ValPlayersUnique");
             return;
         }
+
 
         string session = SessionName.Trim();
         if (string.IsNullOrWhiteSpace(session))
