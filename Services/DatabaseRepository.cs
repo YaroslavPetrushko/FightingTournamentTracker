@@ -57,16 +57,19 @@ public static class DatabaseRepository
             var playerIds = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
             foreach (var player in tournament.Players)
             {
-                // Register in global Users directory (ignore duplicate inserts, skip virtual BYE players)
-                if (!player.Name.Equals("BYE", StringComparison.OrdinalIgnoreCase))
+                // Skip virtual BYE players when saving
+                if (player.Name.Equals("BYE", StringComparison.OrdinalIgnoreCase))
                 {
-                    using (var insertGlobalUserCmd = connection.CreateCommand())
-                    {
-                        insertGlobalUserCmd.Transaction = transaction;
-                        insertGlobalUserCmd.CommandText = "INSERT OR IGNORE INTO Users (Nickname) VALUES (@Nickname);";
-                        insertGlobalUserCmd.Parameters.AddWithValue("@Nickname", player.Name);
-                        await insertGlobalUserCmd.ExecuteNonQueryAsync();
-                    }
+                    continue;
+                }
+
+                // Register in global Users directory
+                using (var insertGlobalUserCmd = connection.CreateCommand())
+                {
+                    insertGlobalUserCmd.Transaction = transaction;
+                    insertGlobalUserCmd.CommandText = "INSERT OR IGNORE INTO Users (Nickname) VALUES (@Nickname);";
+                    insertGlobalUserCmd.Parameters.AddWithValue("@Nickname", player.Name);
+                    await insertGlobalUserCmd.ExecuteNonQueryAsync();
                 }
 
                 long playerId;
@@ -126,6 +129,13 @@ public static class DatabaseRepository
                 // Insert matches within this cycle
                 foreach (var match in cycle.Matches)
                 {
+                    // Skip virtual BYE matches when persisting
+                    if (match.Player1.Name.Equals("BYE", StringComparison.OrdinalIgnoreCase) ||
+                        match.Player2.Name.Equals("BYE", StringComparison.OrdinalIgnoreCase))
+                    {
+                        continue;
+                    }
+
                     if (!playerIds.TryGetValue(match.Player1.Name, out long p1Id) ||
                         !playerIds.TryGetValue(match.Player2.Name, out long p2Id))
                     {
@@ -307,8 +317,9 @@ public static class DatabaseRepository
             DefaultRounds = defaultRounds
         };
 
-        // 2. Fetch players and their character picks
+        // 2. Fetch players into memory
         var playerMap = new Dictionary<long, Player>();
+        var playerRawList = new List<(long Id, Player Player, int Wins, int Losses, int Matches)>();
         using (var cmd = connection.CreateCommand())
         {
             cmd.CommandText = "SELECT Id, Name, IsEliminated, TotalWins, TotalLosses, TotalMatches FROM Players WHERE TournamentId = @TournamentId";
@@ -331,25 +342,27 @@ public static class DatabaseRepository
 
                 playerMap[playerId] = player;
                 tournament.Players.Add(player);
-
-                // Fetch character picks for this player
-                var picks = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-                using (var picksCmd = connection.CreateCommand())
-                {
-                    picksCmd.CommandText = "SELECT CharacterName, PickCount FROM PlayerCharacterPicks WHERE PlayerId = @PlayerId";
-                    picksCmd.Parameters.AddWithValue("@PlayerId", playerId);
-                    using var picksReader = await picksCmd.ExecuteReaderAsync();
-                    while (await picksReader.ReadAsync())
-                    {
-                        picks[picksReader.GetString(0)] = picksReader.GetInt32(1);
-                    }
-                }
-
-                player.LoadPersistedStats(wins, losses, matches, picks);
+                playerRawList.Add((playerId, player, wins, losses, matches));
             }
         }
 
-        // 3. Fetch Cycles and their Matches
+        // Fetch character picks for each player after main reader is closed
+        foreach (var pInfo in playerRawList)
+        {
+            var picks = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            using var picksCmd = connection.CreateCommand();
+            picksCmd.CommandText = "SELECT CharacterName, PickCount FROM PlayerCharacterPicks WHERE PlayerId = @PlayerId";
+            picksCmd.Parameters.AddWithValue("@PlayerId", pInfo.Id);
+            using var picksReader = await picksCmd.ExecuteReaderAsync();
+            while (await picksReader.ReadAsync())
+            {
+                picks[picksReader.GetString(0)] = picksReader.GetInt32(1);
+            }
+            pInfo.Player.LoadPersistedStats(pInfo.Wins, pInfo.Losses, pInfo.Matches, picks);
+        }
+
+        // 3. Fetch Cycles into memory
+        var cycleRawList = new List<(long Id, Cycle Cycle)>();
         using (var cmd = connection.CreateCommand())
         {
             cmd.CommandText = "SELECT Id, Number, PairingMode FROM Cycles WHERE TournamentId = @TournamentId ORDER BY Number";
@@ -371,47 +384,50 @@ public static class DatabaseRepository
 
                 var cycle = new Cycle(number) { PairingMode = cyclePairing };
                 tournament.Cycles.Add(cycle);
+                cycleRawList.Add((cycleId, cycle));
+            }
+        }
 
-                // Fetch matches in this cycle
-                using (var matchCmd = connection.CreateCommand())
+        // Fetch matches for each cycle after main cycle reader is closed
+        foreach (var cInfo in cycleRawList)
+        {
+            using var matchCmd = connection.CreateCommand();
+            matchCmd.CommandText = "SELECT Player1Id, Player2Id, WinnerId, Character1, Character2, Rounds, SubRound FROM Matches WHERE CycleId = @CycleId";
+            matchCmd.Parameters.AddWithValue("@CycleId", cInfo.Id);
+            using var matchReader = await matchCmd.ExecuteReaderAsync();
+            while (await matchReader.ReadAsync())
+            {
+                long p1Id = matchReader.GetInt64(0);
+                long p2Id = matchReader.GetInt64(1);
+                int? winnerId = matchReader.IsDBNull(2) ? null : matchReader.GetInt32(2);
+                string? char1 = matchReader.IsDBNull(3) ? null : matchReader.GetString(3);
+                string? char2 = matchReader.IsDBNull(4) ? null : matchReader.GetString(4);
+                int rounds = 3;
+                if (matchReader.FieldCount > 5 && !matchReader.IsDBNull(5))
                 {
-                    matchCmd.CommandText = "SELECT Player1Id, Player2Id, WinnerId, Character1, Character2, Rounds, SubRound FROM Matches WHERE CycleId = @CycleId";
-                    matchCmd.Parameters.AddWithValue("@CycleId", cycleId);
-                    using var matchReader = await matchCmd.ExecuteReaderAsync();
-                    while (await matchReader.ReadAsync())
-                    {
-                        long p1Id = matchReader.GetInt64(0);
-                        long p2Id = matchReader.GetInt64(1);
-                        int? winnerId = matchReader.IsDBNull(2) ? null : matchReader.GetInt32(2);
-                        string? char1 = matchReader.IsDBNull(3) ? null : matchReader.GetString(3);
-                        string? char2 = matchReader.IsDBNull(4) ? null : matchReader.GetString(4);
-                        int rounds = 3;
-                        if (matchReader.FieldCount > 5 && !matchReader.IsDBNull(5))
-                        {
-                            rounds = matchReader.GetInt32(5);
-                        }
-                        int subRound = 1;
-                        if (matchReader.FieldCount > 6 && !matchReader.IsDBNull(6))
-                        {
-                            subRound = matchReader.GetInt32(6);
-                        }
+                    rounds = matchReader.GetInt32(5);
+                }
+                int subRound = 1;
+                if (matchReader.FieldCount > 6 && !matchReader.IsDBNull(6))
+                {
+                    subRound = matchReader.GetInt32(6);
+                }
 
-                        if (playerMap.TryGetValue(p1Id, out var p1) && playerMap.TryGetValue(p2Id, out var p2))
-                        {
-                            var match = new Match(p1, p2)
-                            {
-                                WinnerId = winnerId,
-                                Character1 = char1,
-                                Character2 = char2,
-                                Rounds = rounds,
-                                SubRound = subRound
-                            };
-                            cycle.Matches.Add(match);
-                        }
-                    }
+                if (playerMap.TryGetValue(p1Id, out var p1) && playerMap.TryGetValue(p2Id, out var p2))
+                {
+                    var match = new Match(p1, p2)
+                    {
+                        WinnerId = winnerId,
+                        Character1 = char1,
+                        Character2 = char2,
+                        Rounds = rounds,
+                        SubRound = subRound
+                    };
+                    cInfo.Cycle.Matches.Add(match);
                 }
             }
         }
+
 
         return tournament;
     }
