@@ -1,11 +1,11 @@
 # ⚔ Fighting Tournament Tracker
 
 A WPF desktop application for running and scoring local fighting game tournaments.  
-Built with **.NET 8 + WPF**, using pure MVVM architecture and dynamic theme design system.
+Built with **.NET 10 + WPF**, using pure MVVM architecture and dynamic theme design system.
 
 ---
 
-## 🚀 Key Features (v1.1.1)
+## 🚀 Key Features (v1.2.0)
 
 | Core Module               | Key Features & Capabilities                                                                                                                                         | Status |
 |---------------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------|:------:|
@@ -21,9 +21,15 @@ Built with **.NET 8 + WPF**, using pure MVVM architecture and dynamic theme desi
 
 ---
 
-## 🛠 What's New & Resolved Issues (v1.1.1 Update)
+## 🛠 What's New & Resolved Issues (v1.2.0 Update)
 
-### 🔄 Round-Robin & Endless Mode Improvements
+### ⚙ .NET 10 Migration, Performance & Reliability
+- **.NET 10 & xUnit v3 / Microsoft.Testing.Platform**: Migrated target framework to `net10.0-windows`, `Microsoft.Data.Sqlite` `10.0.12`, and `Microsoft.Testing.Platform` with zero analyzer warnings.
+- **Championship `BYE` Recovery & Stat Integrity**: Persists `ByeSlot` in SQLite so interrupted odd-player Championship brackets resume cleanly, eliminates historical-edit active-cycle stat double-counting, and recalculates affected tournament stats when purging users.
+- **JSON Presets, Overwrite Guard & Safe Storage**: Migrated `UserPresets` to JSON (with legacy CSV fallback), added duplicate `SessionName` protection, guarded window closing with state flush, and added `%LocalAppData%` SQLite path fallback.
+- **UI Responsiveness, Virtualization & Localization**: Enabled `VirtualizingStackPanel` scroll virtualization for match rows, queued non-blocking background DB saves with deep state snapshots, cached custom games/characters, fixed zero-offset PNG exports, and localized remaining tournament views.
+
+### 🔄 Round-Robin & Endless Mode Improvements (v1.1.1)
 - **Berger Circle Algorithm (Mixed Pairing)**: Prevents player fatigue by interleaving pairings into structured sub-rounds so players do not play back-to-back matches.
 - **Dynamic Pairing Modes**: Switch on-the-fly between **Mixed**, **Classic (Sequential)**, and **Random** pairing strategies mid-tournament.
 - **Monotonic Sub-Round Numbering**: Sub-round numbering (`— Round # —`) accumulates continuously across consecutive cycles (e.g. `Round 1-3`, `Round 4-6`, etc.).
@@ -85,7 +91,7 @@ FightingTournament/
 │   ├── SetupView.xaml            — Configuration & tournament initializer screen
 │   ├── TournamentView.xaml       — Dashboard, bracket canvas & control panel screen
 │   └── UserProfileWindow.xaml    — User profile stats dashboard popup
-├── FightingTournament.Tests/     — xUnit test suite (25 automated tests)
+├── FightingTournament.Tests/     — xUnit v3 test suite (30 automated tests)
 ├── App.xaml                      — Custom dark/theme XAML resources, control styles & triggers
 └── MainWindow.xaml               — Frame-less main application shell container
 ```
@@ -103,7 +109,7 @@ FightingTournament/
 
 ### Prerequisites
 * Windows OS
-* [.NET 8.0 SDK](https://dotnet.microsoft.com/en-us/download/dotnet/8.0)
+* [.NET 10.0 SDK](https://dotnet.microsoft.com/en-us/download/dotnet/10.0)
 
 ### Run from Command Line
 ```bash
@@ -116,7 +122,7 @@ dotnet run
 
 ### Run Unit Tests
 ```bash
-dotnet test
+dotnet test --solution FightingTournament.sln
 ```
 
 Alternatively, open `FightingTournament.sln` inside Visual Studio 2022+ or JetBrains Rider for full IDE support.
