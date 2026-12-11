@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Threading;
 using Microsoft.Data.Sqlite;
 
 namespace FightingTournament.Services;
@@ -11,7 +12,7 @@ public class DatabaseConnector
 
     public static DatabaseConnector Instance => _instance.Value;
 
-    private readonly object _lock = new();
+    private readonly Lock _lock = new();
     private string _dbPath;
     private string _connectionString;
 
@@ -28,14 +29,44 @@ public class DatabaseConnector
 
     private DatabaseConnector()
     {
-        // Place FightingTournament.db in the application execution directory
-        _dbPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "FightingTournament.db");
+        // Place FightingTournament.db in the execution directory when writable, else LocalAppData
+        string baseDir = AppDomain.CurrentDomain.BaseDirectory;
+        string localPath = Path.Combine(baseDir, "FightingTournament.db");
+        if (File.Exists(localPath) || IsDirectoryWritable(baseDir))
+        {
+            _dbPath = localPath;
+        }
+        else
+        {
+            string appDataDir = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "FightingTournament");
+            Directory.CreateDirectory(appDataDir);
+            _dbPath = Path.Combine(appDataDir, "FightingTournament.db");
+        }
+
         _connectionString = new SqliteConnectionStringBuilder
         {
             DataSource = _dbPath,
             Mode = SqliteOpenMode.ReadWriteCreate,
             ForeignKeys = true // Enable foreign keys constraint support!
         }.ToString();
+    }
+
+    private static bool IsDirectoryWritable(string dirPath)
+    {
+        try
+        {
+            string probePath = Path.Combine(dirPath, $".write_probe_{Guid.NewGuid():N}.tmp");
+            using (File.Create(probePath, 1, FileOptions.DeleteOnClose))
+            {
+            }
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
     }
 
     public void ChangeDatabasePath(string newPath)
@@ -53,6 +84,7 @@ public class DatabaseConnector
             }.ToString();
         }
 
+        DatabaseRepository.InvalidateCaches();
         InitializeDatabase();
     }
 
@@ -153,6 +185,8 @@ public class DatabaseConnector
                     Character1 TEXT,
                     Character2 TEXT,
                     Rounds INTEGER NOT NULL DEFAULT 3,
+                    SubRound INTEGER NOT NULL DEFAULT 1,
+                    ByeSlot INTEGER NOT NULL DEFAULT 0,
                     FOREIGN KEY(CycleId) REFERENCES Cycles(Id) ON DELETE CASCADE,
                     FOREIGN KEY(Player1Id) REFERENCES Players(Id) ON DELETE CASCADE,
                     FOREIGN KEY(Player2Id) REFERENCES Players(Id) ON DELETE CASCADE
@@ -208,6 +242,8 @@ public class DatabaseConnector
             ExecuteNonQuery("CREATE INDEX IF NOT EXISTS idx_cycles_tournament ON Cycles(TournamentId);", connection, transaction);
             ExecuteNonQuery("CREATE INDEX IF NOT EXISTS idx_matches_cycle ON Matches(CycleId);", connection, transaction);
             ExecuteNonQuery("CREATE INDEX IF NOT EXISTS idx_picks_player ON PlayerCharacterPicks(PlayerId);", connection, transaction);
+            ExecuteNonQuery("CREATE INDEX IF NOT EXISTS idx_players_name ON Players(Name);", connection, transaction);
+            ExecuteNonQuery("CREATE INDEX IF NOT EXISTS idx_tournaments_session ON Tournaments(SessionName);", connection, transaction);
 
             // Backward compatibility: Alter table to add TournamentMode and DefaultRounds if missing
             using (var checkCmd = connection.CreateCommand())
@@ -280,7 +316,7 @@ public class DatabaseConnector
                 }
             }
 
-            // Backward compatibility: Alter Matches to add Rounds and SubRound if missing
+            // Backward compatibility: Alter Matches to add Rounds, SubRound, and ByeSlot if missing
             using (var checkCmd = connection.CreateCommand())
             {
                 checkCmd.Transaction = transaction;
@@ -288,6 +324,7 @@ public class DatabaseConnector
                 using var checkReader = checkCmd.ExecuteReader();
                 bool roundsExists = false;
                 bool subRoundExists = false;
+                bool byeSlotExists = false;
                 while (checkReader.Read())
                 {
                     string colName = checkReader.GetString(1);
@@ -295,6 +332,8 @@ public class DatabaseConnector
                         roundsExists = true;
                     if (colName.Equals("SubRound", StringComparison.OrdinalIgnoreCase))
                         subRoundExists = true;
+                    if (colName.Equals("ByeSlot", StringComparison.OrdinalIgnoreCase))
+                        byeSlotExists = true;
                 }
                 if (!roundsExists)
                 {
@@ -311,6 +350,15 @@ public class DatabaseConnector
                     {
                         alterCmd.Transaction = transaction;
                         alterCmd.CommandText = "ALTER TABLE Matches ADD COLUMN SubRound INTEGER NOT NULL DEFAULT 1;";
+                        alterCmd.ExecuteNonQuery();
+                    }
+                }
+                if (!byeSlotExists)
+                {
+                    using (var alterCmd = connection.CreateCommand())
+                    {
+                        alterCmd.Transaction = transaction;
+                        alterCmd.CommandText = "ALTER TABLE Matches ADD COLUMN ByeSlot INTEGER NOT NULL DEFAULT 0;";
                         alterCmd.ExecuteNonQuery();
                     }
                 }

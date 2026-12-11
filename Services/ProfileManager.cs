@@ -44,7 +44,15 @@ public static class ProfileManager
         {
             // Fail-safe if DB connection is busy or not initialized
         }
-        ProfileChanged?.Invoke();
+        if (System.Windows.Application.Current?.Dispatcher is { } dispatcher &&
+            !dispatcher.CheckAccess())
+        {
+            _ = dispatcher.InvokeAsync(() => ProfileChanged?.Invoke());
+        }
+        else
+        {
+            ProfileChanged?.Invoke();
+        }
     }
 
     public static bool IsAssigned(string name)
