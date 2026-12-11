@@ -1,6 +1,6 @@
 <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-                    xmlns:system="clr-namespace:System;assembly=mscorlib">
+                    xmlns:system="clr-namespace:System;assembly=System.Runtime">
 
     <!-- Title Bar & Main Menus -->
     <system:String x:Key="Loc_AppTitle">FIGHTING TOURNAMENT TRACKER</system:String>
@@ -25,8 +25,8 @@
 
     <!-- About Window -->
     <system:String x:Key="Loc_AboutTitle">About Tracker</system:String>
-    <system:String x:Key="Loc_AboutVersion">Version 1.1</system:String>
-    <system:String x:Key="Loc_AboutDescription">A .NET 8 desktop application for scoring and managing local fighting game tournaments. Developed using Antigravity AI (Google Gemini 3.5 Flash).</system:String>
+    <system:String x:Key="Loc_AboutVersion">Version 1.2</system:String>
+    <system:String x:Key="Loc_AboutDescription">A .NET 10 desktop application for scoring and managing local fighting game tournaments. Developed using Antigravity AI (Google Gemini 3.5 Flash).</system:String>
     <system:String x:Key="Loc_AboutKeyAdvancements">✨ KEY ADVANCEMENTS IN V1.1</system:String>
     <system:String x:Key="Loc_AboutAdvFileSwapping">• Localization: Added dynamic localization support. EN/UA.</system:String>
     <system:String x:Key="Loc_AboutAdvPngExporters">• Player Profiles: Added dedicated button to check profile and highlight in tournaments.</system:String>
@@ -152,6 +152,10 @@
     <system:String x:Key="Loc_ValSessionDeleteTitle">Delete Saved Session</system:String>
     <system:String x:Key="Loc_ValAllPlayerNamesFilled">⚠ All player names must be filled in.</system:String>
     <system:String x:Key="Loc_ValPlayersUnique">⚠ Player names must be unique.</system:String>
+    <system:String x:Key="Loc_ValNoCommas">⚠ Player names cannot contain commas.</system:String>
+    <system:String x:Key="Loc_ValSessionOverwriteConfirm">A saved session named "{0}" already exists.&#x0a;&#x0a;Do you want to overwrite it?</system:String>
+    <system:String x:Key="Loc_ValSessionOverwriteTitle">Overwrite Saved Session</system:String>
+    <system:String x:Key="Loc_TValHistoricalCycleSavedDb">✓  Cycle {0} changes saved and stats recalculated. Returning to active cycle...</system:String>
 
     <!-- Tournament ViewModel Extras -->
     <system:String x:Key="Loc_TviewEditingCycle">EDITING Cycle  {0}   •   [HISTORICAL DATA]</system:String>

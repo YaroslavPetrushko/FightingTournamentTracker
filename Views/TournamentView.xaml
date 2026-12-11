@@ -415,9 +415,27 @@
                             <Separator DockPanel.Dock="Top" Margin="0,0,0,6"/>
 
                             <!-- Match rows -->
-                            <ScrollViewer VerticalScrollBarVisibility="Auto">
-                                <ItemsControl ItemsSource="{Binding CurrentMatches}">
-                                    <ItemsControl.ItemTemplate>
+                            <ItemsControl ItemsSource="{Binding CurrentMatches}"
+                                          VirtualizingPanel.IsVirtualizing="True"
+                                          VirtualizingPanel.VirtualizationMode="Recycling"
+                                          VirtualizingPanel.ScrollUnit="Pixel"
+                                          ScrollViewer.CanContentScroll="True">
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate>
+                                        <VirtualizingStackPanel/>
+                                    </ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                                <ItemsControl.Template>
+                                    <ControlTemplate TargetType="ItemsControl">
+                                        <ScrollViewer VerticalScrollBarVisibility="Auto"
+                                                      HorizontalScrollBarVisibility="Disabled"
+                                                      CanContentScroll="True"
+                                                      Focusable="False">
+                                            <ItemsPresenter/>
+                                        </ScrollViewer>
+                                    </ControlTemplate>
+                                </ItemsControl.Template>
+                                <ItemsControl.ItemTemplate>
                                         <DataTemplate DataType="{x:Type vm:MatchRowViewModel}">
                                             <StackPanel>
                                                 <!-- SubRound Heading Header -->
@@ -550,7 +568,6 @@
                                         </DataTemplate>
                                     </ItemsControl.ItemTemplate>
                                 </ItemsControl>
-                            </ScrollViewer>
                         </DockPanel>
 
                         <!-- Winner Celebration Card (Visible when tournament is finished) -->
@@ -569,7 +586,7 @@
                                            FontSize="50"
                                            HorizontalAlignment="Center"
                                            Margin="0,0,0,15"/>
-                                <TextBlock Text="THE CHAMPION HAS BEEN CROWNED!"
+                                <TextBlock Text="{DynamicResource Loc_TviewChampionCrowned}"
                                            FontSize="18"
                                            FontWeight="ExtraBold"
                                            Foreground="{DynamicResource BrushAccent}"
@@ -583,7 +600,7 @@
                                            HorizontalAlignment="Center"
                                            Margin="0,0,0,15"
                                            TextAlignment="Center"/>
-                                <TextBlock Text="You have conquered the tournament bracket and claimed ultimate victory!"
+                                <TextBlock Text="{DynamicResource Loc_TviewChampionSub}"
                                            FontSize="11"
                                            Foreground="{DynamicResource BrushTextDim}"
                                            HorizontalAlignment="Center"
@@ -602,9 +619,9 @@
                                     <ColumnDefinition Width="*"/>
                                     <ColumnDefinition Width="Auto"/>
                                 </Grid.ColumnDefinitions>
-                                <TextBlock Text="CHAMPIONSHIP BRACKET" Style="{StaticResource ColHeader}" VerticalAlignment="Center" Margin="0"/>
+                                <TextBlock Text="{DynamicResource Loc_TviewChampionshipBracket}" Style="{StaticResource ColHeader}" VerticalAlignment="Center" Margin="0"/>
                                 <Button Grid.Column="1"
-                                        Content="📷  Export Bracket PNG"
+                                        Content="{DynamicResource Loc_TviewExportBracket}"
                                         Style="{StaticResource BtnGhost}"
                                         Padding="10,5"
                                         FontSize="10"
@@ -774,9 +791,9 @@
                             <ColumnDefinition Width="*"/>
                             <ColumnDefinition Width="Auto"/>
                         </Grid.ColumnDefinitions>
-                        <TextBlock Text="STANDINGS" Style="{StaticResource ColHeader}" Margin="0" VerticalAlignment="Center"/>
+                        <TextBlock Text="{DynamicResource Loc_TviewStandings}" Style="{StaticResource ColHeader}" Margin="0" VerticalAlignment="Center"/>
                         <Button Grid.Column="1"
-                                Content="📷  Export PNG"
+                                Content="{DynamicResource Loc_TviewExportPng}"
                                 Style="{StaticResource BtnGhost}"
                                 Padding="8,4"
                                 FontSize="9"
@@ -787,7 +804,7 @@
 
                     <!-- Add Player Mid-Tournament Panel -->
                     <Grid DockPanel.Dock="Top" Margin="0,0,0,12" Visibility="{Binding CanAddPlayerMidTournament, Converter={StaticResource BoolVis}}">
-                        <Button Content="+  ADD PLAYER MID-TOURNAMENT"
+                        <Button Content="{DynamicResource Loc_TviewAddPlayerMidBtn}"
                                 FontSize="11"
                                 Padding="0,9"
                                 Command="{Binding ShowAddPlayerCommand}">
@@ -820,7 +837,7 @@
                                 </Style>
                             </Border.Style>
                             <StackPanel>
-                                <TextBlock Text="ADD PLAYER TO TOURNAMENT"
+                                <TextBlock Text="{DynamicResource Loc_PanelAddPlayer}"
                                            FontSize="9"
                                            FontWeight="SemiBold"
                                            Foreground="{DynamicResource BrushTextDim}"
@@ -836,7 +853,7 @@
                                              Margin="0,0,6,0"
                                              VerticalAlignment="Center"/>
                                     <Button Grid.Column="1"
-                                            Content="Save"
+                                            Content="{DynamicResource Loc_Save}"
                                             Style="{StaticResource BtnPrimary}"
                                             Padding="10,5"
                                             FontSize="11"
@@ -844,7 +861,7 @@
                                             Command="{Binding SaveNewPlayerCommand}"
                                             VerticalAlignment="Center"/>
                                     <Button Grid.Column="2"
-                                            Content="Cancel"
+                                            Content="{DynamicResource Loc_Cancel}"
                                             Style="{StaticResource BtnGhost}"
                                             Padding="8,5"
                                             FontSize="11"
@@ -859,7 +876,7 @@
                     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                         <Border x:Name="StandingsExportContainer" Background="{DynamicResource BrushSurface}" Padding="10,15,10,15" VerticalAlignment="Top">
                             <StackPanel>
-                                <TextBlock Text="TOURNAMENT LEADERBOARD"
+                                <TextBlock Text="{DynamicResource Loc_TviewLeaderboard}"
                                            FontSize="13"
                                            FontWeight="Bold"
                                            Foreground="{DynamicResource BrushAccent}"
@@ -878,11 +895,11 @@
                                         <ColumnDefinition Width="22"/>   <!-- ✕ -->
                                     </Grid.ColumnDefinitions>
                                     <TextBlock Grid.Column="0" Text="#"    Style="{StaticResource ColHeader}" HorizontalAlignment="Center"/>
-                                    <TextBlock Grid.Column="1" Text="NAME" Style="{StaticResource ColHeader}"/>
-                                    <TextBlock Grid.Column="2" Text="W"    Style="{StaticResource ColHeader}" HorizontalAlignment="Center" Foreground="{DynamicResource BrushWin}"/>
-                                    <TextBlock Grid.Column="3" Text="L"    Style="{StaticResource ColHeader}" HorizontalAlignment="Center" Foreground="{DynamicResource BrushLoss}"/>
-                                    <TextBlock Grid.Column="4" Text="WR%"  Style="{StaticResource ColHeader}" HorizontalAlignment="Center"/>
-                                    <TextBlock Grid.Column="5" Text="CHAR" Style="{StaticResource ColHeader}" HorizontalAlignment="Center"/>
+                                    <TextBlock Grid.Column="1" Text="{DynamicResource Loc_Player}" Style="{StaticResource ColHeader}"/>
+                                    <TextBlock Grid.Column="2" Text="{DynamicResource Loc_StandingsW}"    Style="{StaticResource ColHeader}" HorizontalAlignment="Center" Foreground="{DynamicResource BrushWin}"/>
+                                    <TextBlock Grid.Column="3" Text="{DynamicResource Loc_StandingsL}"    Style="{StaticResource ColHeader}" HorizontalAlignment="Center" Foreground="{DynamicResource BrushLoss}"/>
+                                    <TextBlock Grid.Column="4" Text="{DynamicResource Loc_StandingsWR}"  Style="{StaticResource ColHeader}" HorizontalAlignment="Center"/>
+                                    <TextBlock Grid.Column="5" Text="{DynamicResource Loc_StandingsChar}" Style="{StaticResource ColHeader}" HorizontalAlignment="Center"/>
                                 </Grid>
                                 <Separator Margin="0,0,0,8"/>
 

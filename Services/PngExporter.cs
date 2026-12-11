@@ -34,14 +34,26 @@ public static class PngExporter
             dpiY = 96d * source.CompositionTarget.TransformToDevice.M22;
         }
 
-        // Render the visual element onto a Bitmap
+        // Render via VisualBrush at (0, 0) so parent layout offsets/margins are excluded
+        var drawingVisual = new DrawingVisual();
+        using (DrawingContext dc = drawingVisual.RenderOpen())
+        {
+            var visualBrush = new VisualBrush(element)
+            {
+                Stretch = Stretch.None,
+                AlignmentX = AlignmentX.Left,
+                AlignmentY = AlignmentY.Top
+            };
+            dc.DrawRectangle(visualBrush, null, new Rect(0, 0, width, height));
+        }
+
         RenderTargetBitmap rtb = new RenderTargetBitmap(
-            (int)(width * dpiX / 96d),
-            (int)(height * dpiY / 96d),
+            (int)Math.Ceiling(width * dpiX / 96d),
+            (int)Math.Ceiling(height * dpiY / 96d),
             dpiX, dpiY,
             PixelFormats.Pbgra32);
 
-        rtb.Render(element);
+        rtb.Render(drawingVisual);
 
         // Encode to PNG and save to disk
         PngBitmapEncoder encoder = new PngBitmapEncoder();
