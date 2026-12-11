@@ -11,10 +11,19 @@ public class MainViewModel : BaseViewModel
 {
     private BaseViewModel _currentView = null!;
 
+    private bool _isExitConfirmed;
+
     public BaseViewModel CurrentView
     {
         get => _currentView;
-        private set => Set(ref _currentView, value);
+        private set
+        {
+            var previous = _currentView;
+            if (Set(ref _currentView, value))
+            {
+                (previous as IDisposable)?.Dispose();
+            }
+        }
     }
 
     public ICommand OpenDatabaseCommand { get; }
@@ -40,10 +49,12 @@ public class MainViewModel : BaseViewModel
         // Load persisted dynamic theme on startup
         ThemeManager.Initialize();
 
-        ProfileManager.ProfileChanged += () => OnPropertyChanged(nameof(ProfileButtonText));
+        ProfileManager.ProfileChanged += OnProfileChanged;
 
         NavigateToSetup();
     }
+
+    private void OnProfileChanged() => OnPropertyChanged(nameof(ProfileButtonText));
 
     public string CurrentThemeName => ThemeManager.CurrentTheme;
 
@@ -196,16 +207,44 @@ public class MainViewModel : BaseViewModel
 
     private void ExitApplication()
     {
+        if (Application.Current?.MainWindow != null)
+        {
+            Application.Current.MainWindow.Close();
+        }
+        else if (HandleWindowClosing())
+        {
+            Application.Current?.Shutdown();
+        }
+    }
+
+    public bool HandleWindowClosing()
+    {
+        if (_isExitConfirmed) return true;
+
         var result = MessageBox.Show(
             LocalizationManager.GetString("Loc_MainExitConfirm"),
             LocalizationManager.GetString("Loc_MainExitConfirmTitle"),
             MessageBoxButton.YesNo,
             MessageBoxImage.Question);
 
-        if (result == MessageBoxResult.Yes)
+        if (result != MessageBoxResult.Yes) return false;
+
+        if (CurrentView is TournamentViewModel tvm)
         {
-            Application.Current.Shutdown();
+            try
+            {
+                tvm.FlushPendingSave();
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"Exit save error: {ex.Message}");
+            }
         }
+
+        (_currentView as IDisposable)?.Dispose();
+        ProfileManager.ProfileChanged -= OnProfileChanged;
+        _isExitConfirmed = true;
+        return true;
     }
 
     public string ProfileButtonText

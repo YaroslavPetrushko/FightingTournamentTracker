@@ -1,6 +1,8 @@
 using System;
+using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
+using System.Text.Json;
 using System.Windows.Input;
 using FightingTournament.Models;
 using FightingTournament.Services;
@@ -281,6 +283,13 @@ public class SetupViewModel : BaseViewModel, IDisposable
             return;
         }
 
+        var names = PlayerEntries.Select(e => e.Name.Trim()).ToList();
+        if (!ValidatePlayerNames(names, out string validationError))
+        {
+            ValidationMessage = validationError;
+            return;
+        }
+
         var preset = new UserPreset
         {
             PresetName = NewPresetName.Trim(),
@@ -288,7 +297,7 @@ public class SetupViewModel : BaseViewModel, IDisposable
             DefaultMode = SelectedMode.ToString(),
             DefaultRounds = SelectedRounds,
             PlayerCount = PlayerCount,
-            PlayerNames = string.Join(",", PlayerEntries.Select(e => e.Name.Trim()))
+            PlayerNames = JsonSerializer.Serialize(names)
         };
 
         try
@@ -360,10 +369,10 @@ public class SetupViewModel : BaseViewModel, IDisposable
 
         if (!string.IsNullOrWhiteSpace(preset.PlayerNames))
         {
-            var names = preset.PlayerNames.Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries);
+            var names = ParsePresetPlayerNames(preset.PlayerNames);
             for (int i = 0; i < PlayerEntries.Count; i++)
             {
-                if (i < names.Length)
+                if (i < names.Count)
                 {
                     PlayerEntries[i].Name = names[i].Trim();
                 }
@@ -371,10 +380,69 @@ public class SetupViewModel : BaseViewModel, IDisposable
         }
     }
 
+    private static List<string> ParsePresetPlayerNames(string raw)
+    {
+        string trimmed = raw.TrimStart();
+        if (trimmed.StartsWith('['))
+        {
+            try
+            {
+                var parsed = JsonSerializer.Deserialize<List<string>>(trimmed);
+                if (parsed != null)
+                {
+                    return parsed;
+                }
+            }
+            catch (JsonException)
+            {
+                // Fall back to legacy CSV format
+            }
+        }
+
+        return raw.Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries).ToList();
+    }
+
+    private static bool ValidatePlayerNames(List<string> names, out string errorMessage)
+    {
+        if (names.Any(string.IsNullOrWhiteSpace))
+        {
+            errorMessage = LocalizationManager.GetString("Loc_ValAllPlayerNamesFilled");
+            return false;
+        }
+
+        if (names.Any(n => n.Equals("BYE", StringComparison.OrdinalIgnoreCase)))
+        {
+            errorMessage = LocalizationManager.GetString("Loc_TValReservedKeywordBye");
+            return false;
+        }
+
+        if (names.Any(n => n.Contains(',', StringComparison.Ordinal)))
+        {
+            errorMessage = LocalizationManager.GetString("Loc_ValNoCommas");
+            return false;
+        }
+
+        if (names.Distinct(StringComparer.OrdinalIgnoreCase).Count() != names.Count)
+        {
+            errorMessage = LocalizationManager.GetString("Loc_ValPlayersUnique");
+            return false;
+        }
+
+        errorMessage = string.Empty;
+        return true;
+    }
+
     private void UpdateDefaultSessionName()
     {
         string modeStr = SelectedMode == TournamentMode.Championship ? "Championship" : "Endless";
-        SessionName = $"{DateTime.Now:dd.MM.yyyy} - {modeStr} - {SelectedGame}";
+        string baseName = $"{DateTime.Now:dd.MM.yyyy} - {modeStr} - {SelectedGame}";
+        string candidate = baseName;
+        int suffix = 2;
+        while (SavedSessions.Any(s => s.Equals(candidate, StringComparison.OrdinalIgnoreCase)))
+        {
+            candidate = $"{baseName} ({suffix++})";
+        }
+        SessionName = candidate;
     }
 
     /// Keeps PlayerEntries in sync with PlayerCount without losing typed names.
@@ -399,30 +467,32 @@ public class SetupViewModel : BaseViewModel, IDisposable
 
         var names = PlayerEntries.Select(e => e.Name.Trim()).ToList();
 
-        if (names.Any(string.IsNullOrWhiteSpace))
+        if (!ValidatePlayerNames(names, out string validationError))
         {
-            ValidationMessage = LocalizationManager.GetString("Loc_ValAllPlayerNamesFilled");
+            ValidationMessage = validationError;
             return;
         }
-
-        if (names.Any(n => n.Contains(',')))
-        {
-            ValidationMessage = "⚠  Player names cannot contain commas.";
-            return;
-        }
-
-        if (names.Distinct(StringComparer.OrdinalIgnoreCase).Count() != names.Count)
-        {
-            ValidationMessage = LocalizationManager.GetString("Loc_ValPlayersUnique");
-            return;
-        }
-
 
         string session = SessionName.Trim();
         if (string.IsNullOrWhiteSpace(session))
         {
             ValidationMessage = LocalizationManager.GetString("Loc_ValEnterSessionName");
             return;
+        }
+
+        if (SavedSessions.Any(s => s.Equals(session, StringComparison.OrdinalIgnoreCase)) &&
+            System.Windows.Application.Current != null)
+        {
+            var overwriteResult = System.Windows.MessageBox.Show(
+                string.Format(LocalizationManager.GetString("Loc_ValSessionOverwriteConfirm"), session),
+                LocalizationManager.GetString("Loc_ValSessionOverwriteTitle"),
+                System.Windows.MessageBoxButton.YesNo,
+                System.Windows.MessageBoxImage.Warning);
+
+            if (overwriteResult != System.Windows.MessageBoxResult.Yes)
+            {
+                return;
+            }
         }
 
         // Save typed game to CustomGames if it is new

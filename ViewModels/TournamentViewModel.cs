@@ -1,6 +1,8 @@
 using System;
 using System.Collections.ObjectModel;
+using System.IO;
 using System.Linq;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Input;
 using FightingTournament.Models;
@@ -21,7 +23,7 @@ public class TournamentViewModel : BaseViewModel, IDisposable
 
     // ── Bracket View tracking ────────────────────────────────────────
 
-    private bool _showBracket = false;
+    private bool _showBracket;
     public bool ShowBracket
     {
         get => _showBracket;
@@ -63,14 +65,7 @@ public class TournamentViewModel : BaseViewModel, IDisposable
                 OnPropertyChanged(nameof(IsPairingClassic));
                 OnPropertyChanged(nameof(IsPairingRandom));
 
-                try
-                {
-                    DatabaseRepository.SaveTournamentState(_tournament);
-                }
-                catch (Exception ex)
-                {
-                    StatusMessage = $"Pairing mode updated (DB error: {ex.Message})";
-                }
+                QueueSaveTournamentState();
             }
         }
     }
@@ -109,7 +104,7 @@ public class TournamentViewModel : BaseViewModel, IDisposable
 
     // ── Selected Cycle tracking ──────────────────────────────────────
 
-    private int _selectedCycleIndex = 0;
+    private int _selectedCycleIndex;
     public int SelectedCycleIndex
     {
         get => _selectedCycleIndex;
@@ -162,7 +157,8 @@ public class TournamentViewModel : BaseViewModel, IDisposable
     }
 
     private int ActiveCount() =>
-        _tournament.Players.Count(p => !p.IsEliminated);
+        _tournament.Players.Count(p => !p.IsEliminated &&
+            !p.Name.Equals("BYE", StringComparison.OrdinalIgnoreCase));
 
     // ── Status ───────────────────────────────────────────────────────
 
@@ -175,7 +171,7 @@ public class TournamentViewModel : BaseViewModel, IDisposable
 
     // ── Mid-Tournament Add Player ──────────────────────────────────────
 
-    private bool _isAddingPlayer = false;
+    private bool _isAddingPlayer;
     public bool IsAddingPlayer
     {
         get => _isAddingPlayer;
@@ -214,6 +210,15 @@ public class TournamentViewModel : BaseViewModel, IDisposable
         CommitCycleCommand = new RelayCommand(CommitCycle);
         NewTournamentCommand = new RelayCommand(() =>
         {
+            try
+            {
+                FlushPendingSave();
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"Save on navigation error: {ex.Message}");
+            }
+
             ProfileManager.ProfileChanged -= OnProfileChanged;
             onNewTournament();
         });
@@ -240,14 +245,7 @@ public class TournamentViewModel : BaseViewModel, IDisposable
 
         ProfileManager.ProfileChanged += OnProfileChanged;
 
-        try
-        {
-            DatabaseRepository.SaveTournamentState(_tournament);
-        }
-        catch (Exception ex)
-        {
-            StatusMessage = $"⚠  Could not save tournament to database: {ex.Message}";
-        }
+        QueueSaveTournamentState();
     }
 
     private void OnProfileChanged()
@@ -460,8 +458,8 @@ public class TournamentViewModel : BaseViewModel, IDisposable
                 }
             }
 
-            // Re-record matches for all cycles up to CurrentCycleIndex (including completed matches in active cycle)
-            for (int i = 0; i <= _tournament.CurrentCycleIndex && i < _tournament.Cycles.Count; i++)
+            // Re-record matches for all committed cycles (exclude uncommitted active cycle)
+            for (int i = 0; i < _tournament.CurrentCycleIndex && i < _tournament.Cycles.Count; i++)
             {
                 var cycle = _tournament.Cycles[i];
                 foreach (var m in cycle.Matches)
@@ -489,18 +487,12 @@ public class TournamentViewModel : BaseViewModel, IDisposable
             int rank = 1;
             foreach (var s in sorted) { s.Rank = rank++; Standings.Add(s); }
 
-            try
-            {
-                DatabaseRepository.SaveTournamentState(_tournament);
-                StatusMessage = $"✓  Cycle {editedNumber} changes saved to database and stats recalculated. Returning to active cycle...";
-            }
-            catch (Exception ex)
-            {
-                StatusMessage = $"⚠  Cycle {editedNumber} updated locally, but database save failed: {ex.Message}";
-            }
+            QueueSaveTournamentState();
+            StatusMessage = string.Format(LocalizationManager.GetString("Loc_TValHistoricalCycleSavedDb"), editedNumber);
 
             // Return to active cycle
             SelectedCycleIndex = _tournament.CurrentCycleIndex;
+            RefreshScheduleSidebar();
             return;
         }
 
@@ -531,15 +523,8 @@ public class TournamentViewModel : BaseViewModel, IDisposable
 
         SelectedCycleIndex = _tournament.CurrentCycleIndex; // Keep synced
 
-        try
-        {
-            DatabaseRepository.SaveTournamentState(_tournament);
-            StatusMessage = string.Format(LocalizationManager.GetString("Loc_TValCycleSavedSuccessDb"), savedNumber, _tournament.CurrentCycleIndex + 1);
-        }
-        catch (Exception ex)
-        {
-            StatusMessage = string.Format(LocalizationManager.GetString("Loc_TValCycleSavedSuccess"), savedNumber, _tournament.CurrentCycleIndex + 1) + $" (DB error: {ex.Message})";
-        }
+        QueueSaveTournamentState();
+        StatusMessage = string.Format(LocalizationManager.GetString("Loc_TValCycleSavedSuccessDb"), savedNumber, _tournament.CurrentCycleIndex + 1);
     }
 
     private void SelectCycle(CycleInfoViewModel cycleVm)
@@ -557,11 +542,7 @@ public class TournamentViewModel : BaseViewModel, IDisposable
 
         if (index >= 0 && index <= _tournament.CurrentCycleIndex)
         {
-            try
-            {
-                DatabaseRepository.SaveTournamentState(_tournament);
-            }
-            catch { }
+            QueueSaveTournamentState();
 
             SelectedCycleIndex = index;
             StatusMessage = string.Format(LocalizationManager.GetString("Loc_TValEditingStatus"), index + 1, SaveButtonText);
@@ -595,15 +576,9 @@ public class TournamentViewModel : BaseViewModel, IDisposable
         var statsVm = Standings.FirstOrDefault(s => s.PlayerModel == player);
         if (statsVm is not null) statsVm.IsEliminated = true;
 
-        try
-        {
-            DatabaseRepository.SaveTournamentState(_tournament);
-            StatusMessage = string.Format(LocalizationManager.GetString("Loc_TValEliminateSuccessDb"), player.Name, ActiveCount());
-        }
-        catch (Exception ex)
-        {
-            StatusMessage = string.Format(LocalizationManager.GetString("Loc_TValEliminateSuccess"), player.Name, ActiveCount()) + $" (DB error: {ex.Message})";
-        }
+        QueueSaveTournamentState();
+        StatusMessage = string.Format(LocalizationManager.GetString("Loc_TValEliminateSuccessDb"), player.Name, ActiveCount());
+
         OnPropertyChanged(nameof(CycleHeader));
         OnPropertyChanged(nameof(IsFinished));
         OnPropertyChanged(nameof(WinnerName));
@@ -639,6 +614,12 @@ public class TournamentViewModel : BaseViewModel, IDisposable
             return;
         }
 
+        if (name.Contains(',', StringComparison.Ordinal))
+        {
+            StatusMessage = LocalizationManager.GetString("Loc_ValNoCommas");
+            return;
+        }
+
         // Check if player with the same name already exists
         if (_tournament.Players.Any(p => p.Name.Equals(name, StringComparison.OrdinalIgnoreCase)))
         {
@@ -656,15 +637,8 @@ public class TournamentViewModel : BaseViewModel, IDisposable
         OnPropertyChanged(nameof(IsFinished));
         OnPropertyChanged(nameof(WinnerName));
 
-        try
-        {
-            DatabaseRepository.SaveTournamentState(_tournament);
-            StatusMessage = string.Format(LocalizationManager.GetString("Loc_TValActiveAddSuccess"), name);
-        }
-        catch (Exception ex)
-        {
-            StatusMessage = string.Format(LocalizationManager.GetString("Loc_TValActiveAddSuccess"), name) + $" (DB error: {ex.Message})";
-        }
+        QueueSaveTournamentState();
+        StatusMessage = string.Format(LocalizationManager.GetString("Loc_TValActiveAddSuccess"), name);
 
         IsAddingPlayer = false;
         NewPlayerName = string.Empty;
@@ -678,7 +652,7 @@ public class TournamentViewModel : BaseViewModel, IDisposable
             {
                 Filter = "PNG Image (*.png)|*.png",
                 Title = "Export Standings Leaderboard as PNG",
-                FileName = $"Standings_{_tournament.SessionName.Replace(" ", "_").Replace("-", "_").Replace(".", "_")}.png"
+                FileName = $"Standings_{SanitizeFileName(_tournament.SessionName)}.png"
             };
 
             if (saveFileDialog.ShowDialog() == true)
@@ -708,7 +682,7 @@ public class TournamentViewModel : BaseViewModel, IDisposable
             {
                 Filter = "PNG Image (*.png)|*.png",
                 Title = "Export Tournament Bracket as PNG",
-                FileName = $"Bracket_{_tournament.SessionName.Replace(" ", "_").Replace("-", "_").Replace(".", "_")}.png"
+                FileName = $"Bracket_{SanitizeFileName(_tournament.SessionName)}.png"
             };
 
             if (saveFileDialog.ShowDialog() == true)
@@ -728,6 +702,47 @@ public class TournamentViewModel : BaseViewModel, IDisposable
         {
             MessageBox.Show("Could not locate the bracket component to export.", "Export Warning", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
+    }
+
+    private static string SanitizeFileName(string name)
+    {
+        if (string.IsNullOrWhiteSpace(name)) return "Tournament";
+
+        string sanitized = name.Replace(' ', '_').Replace('-', '_').Replace('.', '_');
+        foreach (char invalid in Path.GetInvalidFileNameChars())
+        {
+            sanitized = sanitized.Replace(invalid, '_');
+        }
+        return sanitized;
+    }
+
+    private void QueueSaveTournamentState()
+    {
+        if (string.IsNullOrWhiteSpace(_tournament.SessionName)) return;
+
+        var snapshot = _tournament.CreateSnapshot();
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await DatabaseRepository.SaveTournamentStateAsync(snapshot).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"Background save error: {ex.Message}");
+                if (Application.Current?.Dispatcher is { } dispatcher)
+                {
+                    _ = dispatcher.InvokeAsync(() =>
+                        StatusMessage = $"⚠  Database save failed: {ex.Message}");
+                }
+            }
+        });
+    }
+
+    public void FlushPendingSave()
+    {
+        if (string.IsNullOrWhiteSpace(_tournament.SessionName)) return;
+        DatabaseRepository.SaveTournamentState(_tournament);
     }
 
     private void ShowUserProfile(string nickname)

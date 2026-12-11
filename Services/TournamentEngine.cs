@@ -99,8 +99,8 @@ public static class TournamentEngine
     private static Cycle BuildCycleRandom(Tournament t, int number)
     {
         var cycle = BuildCycleSequential(t, number);
-        var rng = new Random();
-        var shuffled = cycle.Matches.OrderBy(_ => rng.Next()).ToList();
+        var shuffled = cycle.Matches.ToArray();
+        Random.Shared.Shuffle(shuffled);
         cycle.Matches.Clear();
         cycle.Matches.AddRange(shuffled);
         return cycle;
@@ -235,7 +235,8 @@ public static class TournamentEngine
         // Lazily create next cycle
         if (tournament.Mode == TournamentMode.Championship)
         {
-            int activeCount = tournament.Players.Count(p => !p.IsEliminated);
+            int activeCount = tournament.Players.Count(p => !p.IsEliminated &&
+                !p.Name.Equals("BYE", StringComparison.OrdinalIgnoreCase));
             if (activeCount >= 2)
             {
                 int nextNum = tournament.Cycles.Count + 1;
@@ -290,7 +291,12 @@ public static class TournamentEngine
             Mode = t.Mode,
             PairingMode = mode
         };
-        foreach (var p in t.Players.Where(p => !p.IsEliminated))
+        var cycleParticipants = cycle.Matches
+            .SelectMany(m => new[] { m.Player1, m.Player2 })
+            .Where(p => !p.IsEliminated && !p.Name.Equals("BYE", StringComparison.OrdinalIgnoreCase))
+            .ToHashSet();
+
+        foreach (var p in t.Players.Where(cycleParticipants.Contains))
         {
             tempTournament.Players.Add(p);
         }

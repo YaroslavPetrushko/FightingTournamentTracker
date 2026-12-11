@@ -94,6 +94,7 @@ public partial class UserProfileWindow : Window
             try
             {
                 DatabaseRepository.PurgeUserCompletely(_profile.Nickname);
+                UpdateAssignmentState();
                 _onDeleted?.Invoke();
                 MessageBox.Show(
                     string.Format(LocalizationManager.GetString("Loc_UserPurgedMsg"), _profile.Nickname),
