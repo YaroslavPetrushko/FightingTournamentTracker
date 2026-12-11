@@ -1,5 +1,5 @@
 # This workflow will build, test, and package a portable single-file WPF desktop application
-# built on .NET 8.
+# built on .NET 10.
 #
 # Build & Test run on pushes and pull requests to both "develop" and "main" branches.
 # The portable ZIP package is compiled and uploaded as a build artifact ONLY on pushes/merges to the "main" branch.
@@ -35,7 +35,7 @@ jobs:
     - name: Install .NET Core
       uses: actions/setup-dotnet@v4
       with:
-        dotnet-version: 8.0.x
+        dotnet-version: 10.0.x
 
     # Restore the solution
     - name: Restore dependencies
@@ -47,7 +47,7 @@ jobs:
 
     # Execute all unit tests in the solution
     - name: Execute unit tests
-      run: dotnet test ${{ env.Solution_Name }} --no-restore --configuration ${{ matrix.configuration }}
+      run: dotnet test --solution ${{ env.Solution_Name }} --no-restore --configuration ${{ matrix.configuration }}
 
     # Build the WPF project
     - name: Build application
@@ -63,6 +63,7 @@ jobs:
         --self-contained true
         -p:PublishSingleFile=true
         -p:PublishReadyToRun=true
+        -p:EnableCompressionInSingleFile=true
         -p:IncludeNativeLibrariesForSelfExtract=true
         -o ./publish
 

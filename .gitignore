@@ -3,3 +3,12 @@ obj/
 /packages/
 riderModule.iml
 /_ReSharper.Caches/
+.idea/
+.vs/
+.agents/
+TestResults/
+publish/
+*.zip
+*.db
+*.db-shm
+*.db-wal
