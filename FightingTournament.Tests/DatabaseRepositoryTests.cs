@@ -8,6 +8,7 @@ using Xunit;
 
 namespace FightingTournament.Tests;
 
+[Collection("Database")]
 public class DatabaseRepositoryTests : IDisposable
 {
     private readonly string _tempDbPath;
@@ -125,5 +126,99 @@ public class DatabaseRepositoryTests : IDisposable
         // Assert
         Assert.Null(loaded);
         Assert.DoesNotContain(tournament.SessionName, sessions);
+    }
+
+    [Fact]
+    public async Task ChampionshipWithOddPlayers_SavedMidRound1_ResumesAndAdvancesByeWinnerToFinals()
+    {
+        // Arrange: 3 players -> Charlie vs BYE (auto-resolved), David vs Eve (pending)
+        var playerNames = new List<string> { "Charlie", "David", "Eve" };
+        var tournament = TournamentEngine.Create(playerNames, TournamentMode.Championship, defaultRounds: 3);
+        tournament.SessionName = $"ResumeChampBye_{Guid.NewGuid():N}";
+
+        // Save mid-Round 1 before David vs Eve is played
+        await DatabaseRepository.SaveTournamentStateAsync(tournament);
+
+        // Act: Resume session from DB, finish Round 1, commit, and advance to Finals
+        var loaded = await DatabaseRepository.LoadTournamentStateAsync(tournament.SessionName);
+        Assert.NotNull(loaded);
+        Assert.Equal(2, loaded.Cycles[0].Matches.Count);
+
+        var davidVsEve = loaded.Cycles[0].Matches[1];
+        davidVsEve.WinnerId = 1; // David wins
+        bool round1Committed = TournamentEngine.CommitCurrentCycle(loaded);
+
+        // Assert Round 2 (Finals): Charlie vs David
+        Assert.True(round1Committed);
+        Assert.False(loaded.IsFinished);
+        Assert.Equal(2, loaded.Cycles.Count);
+        Assert.Single(loaded.Cycles[1].Matches);
+
+        var finals = loaded.Cycles[1].Matches[0];
+        var finalNames = new List<string> { finals.Player1.Name, finals.Player2.Name };
+        Assert.Contains("Charlie", finalNames);
+        Assert.Contains("David", finalNames);
+
+        // Finish Finals and commit
+        finals.WinnerId = 1;
+        TournamentEngine.CommitCurrentCycle(loaded);
+        Assert.True(loaded.IsFinished);
+    }
+
+    [Fact]
+    public async Task PurgeUserCompletelyAsync_RecalculatesOpponentStats_AndUnassignsProfile()
+    {
+        // Arrange: 3 players Endless session with 1 completed cycle
+        string suffix = Guid.NewGuid().ToString("N")[..6];
+        string aliceName = $"Alice_{suffix}";
+        string bobName = $"Bob_{suffix}";
+        string charlieName = $"Charlie_{suffix}";
+
+        var tournament = TournamentEngine.Create(new List<string> { aliceName, bobName, charlieName }, TournamentMode.Endless);
+        tournament.SessionName = $"PurgeRecalc_{suffix}";
+
+        foreach (var m in tournament.Cycles[0].Matches)
+        {
+            // Alice beats Bob, Alice beats Charlie, Bob beats Charlie
+            if (m.Player1.Name == aliceName || m.Player2.Name == aliceName)
+            {
+                m.WinnerId = m.Player1.Name == aliceName ? 1 : 2;
+            }
+            else
+            {
+                m.WinnerId = m.Player1.Name == bobName ? 1 : 2;
+            }
+            m.Character1 = "Jin";
+            m.Character2 = "Kazuya";
+        }
+
+        TournamentEngine.CommitCurrentCycle(tournament);
+        await DatabaseRepository.SaveTournamentStateAsync(tournament);
+
+        ProfileManager.AssignPlayer(aliceName);
+        Assert.Equal(aliceName, ProfileManager.GetAssignedPlayerName());
+
+        // Act: Purge Alice completely
+        await DatabaseRepository.PurgeUserCompletelyAsync(aliceName);
+
+        // Assert: Profile unassigned, Bob & Charlie stats reflect only their match (Bob beat Charlie)
+        Assert.Null(ProfileManager.GetAssignedPlayerName());
+
+        var reloaded = await DatabaseRepository.LoadTournamentStateAsync(tournament.SessionName);
+        Assert.NotNull(reloaded);
+        Assert.Equal(2, reloaded.Players.Count);
+
+        var bob = reloaded.Players.Find(p => p.Name == bobName);
+        var charlie = reloaded.Players.Find(p => p.Name == charlieName);
+        Assert.NotNull(bob);
+        Assert.NotNull(charlie);
+
+        Assert.Equal(1, bob.TotalMatches);
+        Assert.Equal(1, bob.TotalWins);
+        Assert.Equal(0, bob.TotalLosses);
+
+        Assert.Equal(1, charlie.TotalMatches);
+        Assert.Equal(1, charlie.TotalLosses);
+        Assert.Equal(0, charlie.TotalWins);
     }
 }

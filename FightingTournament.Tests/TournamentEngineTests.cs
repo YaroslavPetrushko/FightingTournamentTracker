@@ -1,12 +1,15 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text.Json;
 using FightingTournament.Models;
 using FightingTournament.Services;
+using FightingTournament.ViewModels;
 using Xunit;
 
 namespace FightingTournament.Tests;
 
+[Collection("Database")]
 public class TournamentEngineTests
 {
     [Fact]
@@ -365,13 +368,13 @@ public class TournamentEngineTests
     }
 
     [Fact]
-    public void EditHistoricalCycle_RecalculatesStats_IncludingActiveCycleCompletedMatches()
+    public void EditHistoricalCycle_RecalculatesStats_WithoutDoubleCountingActiveCycle()
     {
         // Arrange: 4 players endless tournament
         var players = new List<string> { "P1", "P2", "P3", "P4" };
         var t = TournamentEngine.Create(players, TournamentMode.Endless);
 
-        // Complete Cycle 1 matches (P1 wins all)
+        // Complete Cycle 1 matches (P1 wins all 3 matches against P2, P3, P4)
         foreach (var m in t.Cycles[0].Matches)
         {
             if (m.Player1.Name == "P1") m.WinnerId = 1;
@@ -379,24 +382,37 @@ public class TournamentEngineTests
             else m.WinnerId = 1;
         }
 
-        // Create ViewModel & commit Cycle 1
-        var vm = new FightingTournament.ViewModels.TournamentViewModel(t, () => { });
+        // Create ViewModel & commit Cycle 1 -> P1 has 3 wins
+        var vm = new TournamentViewModel(t, () => { });
         vm.CommitCycleCommand.Execute(null);
+        Assert.Equal(3, t.Players.First(p => p.Name == "P1").TotalWins);
 
-        // In Cycle 2 (active), mark 1 match as completed (P1 wins again)
-        var cycle2Match = t.Cycles[1].Matches[0];
-        cycle2Match.WinnerId = 1;
-        cycle2Match.Player1.RecordResult(true, null);
+        // In Cycle 2 (active, uncommitted), mark 1 match where P1 wins via VM row
+        vm.SelectedCycleIndex = 1;
+        var activeP1Row = vm.CurrentMatches.First(m => m.Player1Name == "P1" || m.Player2Name == "P1");
+        if (activeP1Row.Player1Name == "P1") activeP1Row.Player1Won = true;
+        else activeP1Row.Player2Won = true;
 
-        int p1WinsBeforeEdit = t.Players.First(p => p.Name == "P1").TotalWins;
-
-        // Act: Navigate back to Cycle 1, edit a match, and click Save (CommitCycleCommand)
+        // Act: Navigate back to Cycle 1, flip one non-P1 match or re-save Cycle 1
         vm.SelectedCycleIndex = 0; // Cycle 1
         vm.CommitCycleCommand.Execute(null);
 
-        // Assert: P1's total wins should include both Cycle 1 wins and the completed match from Cycle 2
-        int p1WinsAfterEdit = t.Players.First(p => p.Name == "P1").TotalWins;
-        Assert.Equal(p1WinsBeforeEdit, p1WinsAfterEdit);
+        // Assert 1: While Cycle 2 is uncommitted, P1 still has 3 wins (no premature active-cycle counting)
+        Assert.Equal(3, t.Players.First(p => p.Name == "P1").TotalWins);
+
+        // Act 2: Complete all remaining matches in Cycle 2 (P1 loses the other 2 matches -> 1 win in Cycle 2)
+        foreach (var row in vm.CurrentMatches)
+        {
+            if (!row.IsCompleted)
+            {
+                if (row.Player1Name == "P1") row.Player2Won = true;
+                else row.Player1Won = true;
+            }
+        }
+        vm.CommitCycleCommand.Execute(null);
+
+        // Assert 2: P1's total wins is 3 (Cycle 1) + 1 (Cycle 2) = 4, with zero double-counting
+        Assert.Equal(4, t.Players.First(p => p.Name == "P1").TotalWins);
     }
 
     [Fact]
@@ -450,5 +466,67 @@ public class TournamentEngineTests
         Assert.True(vm.IsPairingMixed);
         Assert.False(vm.IsPairingRandom);
         Assert.Equal(EndlessPairingMode.Mixed, t.Cycles[0].PairingMode);
+    }
+
+    [Fact]
+    public void ReorderUnplayedMatches_DoesNotLeakMidTournamentAddedPlayer_IntoCurrentCycle()
+    {
+        // Arrange: 3 players endless tournament
+        var t = TournamentEngine.Create(new List<string> { "P1", "P2", "P3" }, TournamentMode.Endless);
+        var vm = new TournamentViewModel(t, () => { });
+        Assert.Equal(3, vm.CurrentMatches.Count);
+
+        // Act: Add P4 mid-tournament, then switch pairing mode to Random in the current cycle
+        vm.NewPlayerName = "P4";
+        vm.SaveNewPlayerCommand.Execute(null);
+        vm.IsPairingRandom = true;
+
+        // Assert: Current cycle still has 3 matches and does NOT include P4 yet
+        Assert.Equal(3, vm.CurrentMatches.Count);
+        Assert.DoesNotContain(vm.CurrentMatches, m => m.Player1Name == "P4" || m.Player2Name == "P4");
+
+        // Complete Cycle 1 and commit -> Cycle 2 should include P4 (6 matches)
+        foreach (var row in vm.CurrentMatches)
+        {
+            row.Player1Won = true;
+        }
+        vm.CommitCycleCommand.Execute(null);
+        Assert.Equal(6, vm.CurrentMatches.Count);
+        Assert.Contains(vm.CurrentMatches, m => m.Player1Name == "P4" || m.Player2Name == "P4");
+    }
+
+    [Fact]
+    public void UserPreset_JsonAndLegacyCsvPlayerNames_LoadCorrectlyInSetupViewModel()
+    {
+        // Arrange
+        var setupVm = new SetupViewModel();
+        var jsonPreset = new UserPreset
+        {
+            PresetName = "JSON Preset",
+            DefaultGame = "Tekken 8",
+            DefaultMode = nameof(TournamentMode.Endless),
+            DefaultRounds = 3,
+            PlayerCount = 3,
+            PlayerNames = JsonSerializer.Serialize(new[] { "Kazuya", "Jin", "Paul" })
+        };
+        var csvPreset = new UserPreset
+        {
+            PresetName = "Legacy CSV Preset",
+            DefaultGame = "Street Fighter 6",
+            DefaultMode = nameof(TournamentMode.Championship),
+            DefaultRounds = 2,
+            PlayerCount = 2,
+            PlayerNames = "Ryu,Ken"
+        };
+
+        // Act 1: Load JSON preset
+        setupVm.SelectedUserPreset = jsonPreset;
+        Assert.Equal(3, setupVm.PlayerCount);
+        Assert.Equal(new[] { "Kazuya", "Jin", "Paul" }, setupVm.PlayerEntries.Select(e => e.Name));
+
+        // Act 2: Load legacy CSV preset
+        setupVm.SelectedUserPreset = csvPreset;
+        Assert.Equal(2, setupVm.PlayerCount);
+        Assert.Equal(new[] { "Ryu", "Ken" }, setupVm.PlayerEntries.Select(e => e.Name));
     }
 }
